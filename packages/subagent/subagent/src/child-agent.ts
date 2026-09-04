@@ -139,9 +139,14 @@ export function childSessionMeta(
   parent: Agent,
   childDepth: number,
   lineageSeedLength: number,
+  agentPresetOverride?: string,
 ): NonNullable<CreateAgentOptions['meta']> {
   const parentHeader = parent.session.header
-  const agentPreset = parent.ctx.get('agentPresets')?.composedPreset(parent.ctx)
+  // FIX (local patch; report upstream): honor a per-start agentPreset override —
+  // callers delegating execution-grade work from a narrow-realm parent need the
+  // child composed under a preset whose tool surface matches the task profile.
+  const agentPreset = agentPresetOverride
+    ?? parent.ctx.get('agentPresets')?.composedPreset(parent.ctx)
   return {
     ...parentHeader.cwd !== undefined ? { cwd: parentHeader.cwd } : {},
     ...agentPreset === undefined ? {} : { agentPreset },
@@ -161,6 +166,16 @@ export interface ChildComposition {
   readonly persona?: string | undefined
   /** Per-child tool scoping. */
   readonly toolFilter?: ToolRestriction | undefined
+  /**
+   * FIX (local patch; report upstream): when true, skip the synchronous
+   * parent-realm join AND the immediate toolFilter application. Used when the
+   * start request names an `agentPreset` override: the child must join the
+   * NAMED preset via the async `select()` after creation, and restrict() may
+   * only run once that realm is composed (deny names are validated loudly
+   * against the visible registry — validating against the parent's narrower
+   * realm would reject names the target realm actually has).
+   */
+  readonly deferRealmJoin?: boolean
 }
 
 /**
@@ -201,7 +216,9 @@ export function applyChildComposition(
   parent: Agent,
   composition: ChildComposition,
 ): void {
-  childCtx.get('agentPresets')?.composeFrom(childCtx, parent.ctx)
+  if (composition.deferRealmJoin !== true) {
+    childCtx.get('agentPresets')?.composeFrom(childCtx, parent.ctx)
+  }
   childCtx.systemPrompt.context({
     name: 'subagent:delegation',
     order: childCtx.systemPrompt.getContextOrder('SUBAGENT_DELEGATION'),
@@ -214,7 +231,9 @@ export function applyChildComposition(
       text: composition.persona,
     })
   }
-  if (composition.toolFilter !== undefined) childCtx.tools.restrict(composition.toolFilter)
+  if (composition.toolFilter !== undefined && composition.deferRealmJoin !== true) {
+    childCtx.tools.restrict(composition.toolFilter)
+  }
 }
 
 /** Policy seeded onto a child session's log at the delegation boundary. */

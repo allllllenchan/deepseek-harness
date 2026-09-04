@@ -154,6 +154,16 @@ export interface SubagentStartRequest {
    * persona (strict `{{…}}` interpolation against the registered variables).
    */
   readonly persona?: string
+  /**
+   * FIX (local patch; report upstream): optional per-child agent preset. Without
+   * it the child hard-inherits the parent's composed preset realm, so a worker
+   * spawned from a narrow-realm parent (e.g. a read-only review preset) can
+   * never see tools its task profile requires (shell, MCP) — the caller cannot
+   * widen the surface via toolFilter (restrict-only). When set, the child joins
+   * THIS preset's realm instead of the parent's. Unknown preset names fail at
+   * child creation (agentPresets compose), loud and early.
+   */
+  readonly agentPreset?: string
 }
 
 /**

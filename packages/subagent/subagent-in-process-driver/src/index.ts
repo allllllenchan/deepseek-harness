@@ -118,11 +118,15 @@ export async function startInProcessRun(
   const inherited = captureDelegatedPolicyOverrides(parent)
 
   let structured: StructuredAttachment | undefined
+  let childScope: Context | undefined
+  const presetOverride = request.agentPreset
   const setup = (childCtx: Context): void => {
+    childScope = childCtx
     appendDelegatedPolicyOverrides((childCtx.agent as Agent).session, inherited)
     applyChildComposition(childCtx, parent, {
       persona: request.persona,
       toolFilter: request.toolFilter,
+      ...presetOverride !== undefined ? { deferRealmJoin: true } : {},
     })
     if (request.outputSchema !== undefined) {
       structured = attachStructuredRuntime(childCtx, request.outputSchema)
@@ -132,12 +136,32 @@ export async function startInProcessRun(
 
   const handle = await parent.ctx.agents.create({
     sessionId: childId,
-    meta: childSessionMeta(parent, childDepth, activationBoundary),
+    meta: childSessionMeta(parent, childDepth, activationBoundary, presetOverride),
     ...seed !== undefined ? { seed } : {},
     agentOptions: resolveChildAgentOptions(parent, request.agentOptions, childDepth),
     signal: request.signal,
     setup,
   })
+
+  // FIX (local patch; report upstream): a start-request agentPreset override
+  // joins the NAMED preset here — the child session is still blank, so
+  // select()'s swap is legal — then applies the toolFilter against the realm
+  // that is actually composed. Neither can run inside the sync setup window:
+  // composeFrom only joins the PARENT's realm, and restrict() would validate
+  // deny names against the parent's (possibly narrower) registry.
+  if (presetOverride !== undefined) {
+    const presets = parent.ctx.get('agentPresets') as
+      | { select(agent: Agent, agentPreset: string): Promise<string> }
+      | undefined
+    if (presets === undefined || typeof presets.select !== 'function') {
+      throw new Error('subagent start: agentPreset override requires the agentPresets roster service')
+    }
+    await presets.select(handle.agent, presetOverride)
+    if (request.toolFilter !== undefined && childScope !== undefined) {
+      childScope.tools.restrict(request.toolFilter)
+    }
+  }
+
   return drivePublishedRun(
     handle,
     request.signal,

@@ -250,7 +250,24 @@ export class SqliteSessionQueryEngine extends SessionQueryEngine {
 
   /** Open eagerly only when activation owns the configured readiness boundary. */
   protected async [Service.init](): Promise<void> {
-    if (this.config.openAt === 'startup') await this._ensureReady(undefined)
+    if (this.config.openAt === 'startup') {
+      await this._ensureReady(undefined)
+      // FIX (local patch; report upstream): openAt: 'startup' used to only
+      // OPEN the sqlite handle — the first reconcile still ran per search
+      // call, inside the tool-level 30s searchTimeoutMs, and a full-corpus
+      // backfill (hundreds of sessions incl. 90k-event giants: decompress +
+      // structuredClone + per-event hash) takes far longer. Every search
+      // aborted mid-reconcile, committed nothing, and the next one started
+      // over: permanent starvation. Run one full reconcile at boot (no abort
+      // signal) so the index is committed and warm before any search arrives.
+      try {
+        await this._reconcile(undefined)
+        console.log('[session-query-sqlite] startup reconcile committed — index warm')
+      } catch (error: unknown) {
+        console.warn('[session-query-sqlite] startup reconcile failed (will retry on first search):'
+          + ` ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
   }
 
   override async searchSessions(
@@ -497,6 +514,7 @@ export class SqliteSessionQueryEngine extends SessionQueryEngine {
           const before = await persistence.listSnapshots(signal)
           assertNotAborted(signal)
           persisted = materializePersistenceSnapshots(before)
+          const corruptIds = new Set<SessionId>()
           for (const entry of persisted.values()) {
             if (canReuseIndexed && indexed.get(entry.header.id)?.revision === entry.revision) continue
             // Skip work already shadowed by a live owner. `inspect()` is
@@ -505,15 +523,38 @@ export class SqliteSessionQueryEngine extends SessionQueryEngine {
             // the returned observation live-preferred.
             if (initiallyLive.has(entry.header.id) || this.ctx.sessions.get(entry.header.id) !== undefined) continue
             assertNotAborted(signal)
-            const loaded = await persistence.inspect(entry.header.id, signal)
-            assertNotAborted(signal)
-            assertSessionHeadersCompatible(entry.header, loaded.meta)
-            entry.loaded = observeSession(loaded.meta, loaded.events)
+            // FIX (local patch; report upstream): one corrupt session log
+            // (e.g. torn write after a hard kill — "seq gap in committed
+            // region") used to abort the WHOLE reconcile via the rethrow
+            // below, permanently blocking index build and every search.
+            // Skip the corrupt session instead: it stays unindexed (and
+            // unlisted below), the rest of the corpus indexes fine.
+            try {
+              const loaded = await persistence.inspect(entry.header.id, signal)
+              assertNotAborted(signal)
+              assertSessionHeadersCompatible(entry.header, loaded.meta)
+              entry.loaded = observeSession(loaded.meta, loaded.events)
+            } catch (error: unknown) {
+              if (isAbort(error) || signal?.aborted) throw error
+              const corrupt = (error instanceof SessionQueryError && error.code === 'SESSION_QUERY_CORRUPT_SESSION')
+                || (error instanceof Error && error.name === 'SessionPersistenceCorruptionError')
+              if (corrupt) {
+                console.warn(`[session-query-sqlite] skipping corrupt session "${entry.header.id}": ${error instanceof Error ? error.message : String(error)}`)
+                corruptIds.add(entry.header.id)
+                persisted.delete(entry.header.id)
+                continue
+              }
+              throw error
+            }
           }
           assertNotAborted(signal)
           const afterSnapshots = await persistence.listSnapshots(signal)
           assertNotAborted(signal)
           const after = materializePersistenceSnapshots(afterSnapshots)
+          // Consistency: corrupt sessions stay in the fresh snapshot (their
+          // log files still exist) — exclude them from both sides of the
+          // stability comparison, else every attempt "did not stabilize".
+          for (const id of corruptIds) after.delete(id)
           if (!samePersistenceSnapshots(persisted, after)) continue
           if (this._persistenceBinding !== persistenceBinding) continue
         } catch (error: unknown) {
@@ -860,12 +901,22 @@ function observeLive(session: Session): ObservedSession {
 function observeSession(header: SessionHeader, events: readonly SessionEvent[]): ObservedSession {
   const detachedHeader = structuredClone(header)
   const detachedEvents = events.map(event => structuredClone(event))
+  // FIX (local patch; report upstream): fingerprinting via one
+  // JSON.stringify({header, events}) overflows V8's max string length
+  // (~512MB) for very large sessions (e.g. 90k+ events with huge tool
+  // results), throwing RangeError and hard-failing every search reconcile.
+  // Hash incrementally per event instead — same digest semantics for change
+  // detection, immune to the string-length ceiling.
+  const hash = createHash('sha256')
+  hash.update(JSON.stringify(detachedHeader))
+  for (const event of detachedEvents) {
+    hash.update('\n')
+    hash.update(JSON.stringify(event))
+  }
   return {
     header: detachedHeader,
     documents: buildSessionEventSearchDocuments(detachedHeader.id, detachedEvents),
-    fingerprint: createHash('sha256')
-      .update(JSON.stringify({ header: detachedHeader, events: detachedEvents }))
-      .digest('base64url'),
+    fingerprint: hash.digest('base64url'),
   }
 }
 
