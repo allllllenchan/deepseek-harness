@@ -226,6 +226,17 @@
         subagentProvider: spawn
         maxRounds: 64
 
+# ── session-lab（本部署自有修改：自行维护，rebase 上游时保留）──────────────
+#
+# Deployment-local addition (2026-09): the session-lab orchestration toolset —
+# spawn_session / await_session_result / cancel_session / nudge_session /
+# my_session_context. Per the v9 architecture decision, session-plane
+# orchestration is scoped to reviewer/creator-class presets; standard stays
+# delegation-only. Source: E:\Longterm_DSHPlugins\DSHPlugins\Session-lab
+# (restart dsh web after editing that plugin's source).
+- id: session-lab
+  name: 'file:///E:/Longterm_DSHPlugins/DSHPlugins/Session-lab/src/index.ts?v=9'
+
 # ── remaining model-facing rows ─────────────────────────────────────────────
 
 - id: tool-ask-user
