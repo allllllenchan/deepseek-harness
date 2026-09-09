@@ -183,8 +183,12 @@
     - id: tool-subagent-list-agents
       name: '@deepseek-ai/dsh-tool-subagent-control/list-agents'
 
+    # This build's dsh-tool-subagent host plane does not expose the plain
+    # `subagent` global tool (fork remains available below) — disabled until the
+    # host plane provides it.
     - id: tool-subagent
       name: '@deepseek-ai/dsh-tool-subagent'
+      disabled: true
       config:
         provider: spawn
         toolName: subagent
