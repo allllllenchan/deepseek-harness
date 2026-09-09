@@ -235,7 +235,7 @@
 # delegation-only. Source: E:\Longterm_DSHPlugins\DSHPlugins\Session-lab
 # (restart dsh web after editing that plugin's source).
 - id: session-lab
-  name: 'file:///E:/Longterm_DSHPlugins/DSHPlugins/Session-lab/src/index.ts?v=9'
+  name: 'file:///E:/Longterm_DSHPlugins/DSHPlugins/Session-lab/src/index.ts?v=15'
 
 # ── remaining model-facing rows ─────────────────────────────────────────────
 
