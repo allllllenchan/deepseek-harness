@@ -253,3 +253,28 @@
 
 - id: present
   name: '@deepseek-ai/dsh-tool-present'
+
+# ── session-lab（本地新增行，非官方；2026-09-21）─────────────────────────────
+# 会话监督 / 编排原语工具面：spawn_session / await_session_result /
+# cancel_session / nudge_session / session_tree / session_rows /
+# session_log_read|search|trace / session_subscribe / model_catalog /
+# preset_composition / workspace_list / session_file_changes 等（现役工具清单
+# 见 Session-lab/README.md §3，当前 21 个）。无服务发布 ⇒ 不需要 isolate realm。
+#
+# 本地决策（用户 2026-09-21）：把 session-lab 开放给 standard。此前它只挂在
+# review / cordis-local 两个 user preset 上——而 shipped 根在 roster 里优先，
+# user 根里再建一个叫 standard 的副本会被**丢弃**（discoverPresets 同 id 先到先得），
+# 所以唯一能让 id 仍为 standard 的落点是这个文件本身。
+#
+# ⚠️ 后果（Session-lab DECISIONS D8 的前提被本行反转）：worker 的能力面是
+# “继承派发者的 composed preset”，从 standard 派发的 worker 从此**看得见**这些
+# 工具；拦截不再靠可见性，只剩 execute 层深度守卫（src/caller-guard.ts：delegated
+# 会话不得编排，读面仍按 target 判定）。
+#
+# SYNC：本行 `?v=` 必须与 review / cordis-local 的同名行一致（check-presets.mjs
+# 检查项 B 会报跨 preset 代际不一致）；Session-lab 源码改动后三处一起 bump 并重启
+# `pnpm dsh web`。
+# 依据：spec_2026_0921_standard-preset-session-lab.md（DSHPlugins 仓库根）；
+#      本行属**本地 DSH 补丁**，重放登记见 MAINTENANCE.md §2.4 / §3。
+- id: session-lab
+  name: 'file:///E:/Longterm_DSHPlugins/DSHPlugins/Session-lab/src/index.ts?v=39'
