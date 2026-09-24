@@ -274,7 +274,7 @@
 # SYNC：本行 `?v=` 必须与 review / cordis-local 的同名行一致（check-presets.mjs
 # 检查项 B 会报跨 preset 代际不一致）；Session-lab 源码改动后三处一起 bump 并重启
 # `pnpm dsh web`。
-# 依据：spec_2026_0921_standard-preset-session-lab.md（DSHPlugins 仓库根）；
+# 依据：Session-lab/docs/spec_2026_0921_standard-preset-session-lab.md（DSHPlugins 仓库）；
 #      本行属**本地 DSH 补丁**，重放登记见 MAINTENANCE.md §2.4 / §3。
 # v40 -> v42（2026-09-24）：v41 面分层 + v42 spawn_session 自动回执订阅。
 #     ⚠️ 本行是四处挂载点之一，**必须与 ~/.dsh 的另外三处原子 bump**：同 URL 才共享模块实例，
