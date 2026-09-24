@@ -276,5 +276,8 @@
 # `pnpm dsh web`。
 # 依据：spec_2026_0921_standard-preset-session-lab.md（DSHPlugins 仓库根）；
 #      本行属**本地 DSH 补丁**，重放登记见 MAINTENANCE.md §2.4 / §3。
+# v40 -> v42（2026-09-24）：v41 面分层 + v42 spawn_session 自动回执订阅。
+#     ⚠️ 本行是四处挂载点之一，**必须与 ~/.dsh 的另外三处原子 bump**：同 URL 才共享模块实例，
+#     而「全进程至多一个订阅定时器」的守卫住在模块作用域（Session-lab DECISIONS D36）。
 - id: session-lab
-  name: 'file:///E:/Longterm_DSHPlugins/DSHPlugins/Session-lab/src/index.ts?v=39'
+  name: 'file:///E:/Longterm_DSHPlugins/DSHPlugins/Session-lab/src/index.ts?v=42'
