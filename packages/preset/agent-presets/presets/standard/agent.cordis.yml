@@ -279,5 +279,9 @@
 # v40 -> v42（2026-09-24）：v41 面分层 + v42 spawn_session 自动回执订阅。
 #     ⚠️ 本行是四处挂载点之一，**必须与 ~/.dsh 的另外三处原子 bump**：同 URL 才共享模块实例，
 #     而「全进程至多一个订阅定时器」的守卫住在模块作用域（Session-lab DECISIONS D36）。
+# v42 -> v43（2026-09-24）：自动回执收口 —— nudge_session 回执（prompt 锚定的触发）+ cancel_session 的
+#     settle 回执 + update_queue 的投递回执；新增**窄门**（自铸 rpcId 的回执可在 mesh-only 挂载点上带正文，§2.7）；
+#     7 个写型工具不再声明并行安全；fork_session 文案补「它是 idle」。依据：spec_2026_0924_… / D37+D38。
+
 - id: session-lab
-  name: 'file:///E:/Longterm_DSHPlugins/DSHPlugins/Session-lab/src/index.ts?v=42'
+  name: 'file:///E:/Longterm_DSHPlugins/DSHPlugins/Session-lab/src/index.ts?v=43'
