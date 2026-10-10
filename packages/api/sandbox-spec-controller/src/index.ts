@@ -29,7 +29,7 @@ import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import type { SessionSandboxSpec } from '@deepseek-ai/dsh-sandbox-policy'
 import type { Session } from '@deepseek-ai/dsh-session'
-import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { SandboxSpecView } from './types.ts'
 
 export type * from './types.ts'
@@ -69,7 +69,7 @@ export class SandboxSpecController extends TypertRemoteService {
   @Remote
   describe(sessionId: string): SandboxSpecView {
     const resolved = this.resolve(sessionId)
-    return 'error' in resolved ? resolved : view(resolved.session, resolved.policy)
+    return resolved.ok ? view(resolved.session, resolved.policy) : { ok: false, error: resolved.error }
   }
 
   /**
@@ -85,7 +85,7 @@ export class SandboxSpecController extends TypertRemoteService {
   @Remote
   set(sessionId: string, spec: SessionSandboxSpec): SandboxSpecView {
     const resolved = this.resolve(sessionId)
-    if ('error' in resolved) return resolved
+    if (!resolved.ok) return { ok: false, error: resolved.error }
     try {
       resolved.policy.setSessionSpec(resolved.session, spec, 'user')
     } catch (error) {
@@ -97,7 +97,7 @@ export class SandboxSpecController extends TypertRemoteService {
   }
 
   /** Resolve the live session plus the policy service, or the reason they are unusable. */
-  private resolve(sessionId: string): { session: Session; policy: SandboxPolicyService } | SandboxSpecView {
+  private resolve(sessionId: string): ResolvedSandboxTarget {
     const policy = this.ctx.get('sandboxPolicy')
     if (policy === undefined) {
       return { ok: false, error: 'the sandbox policy service is not mounted in this deployment' }
@@ -113,9 +113,19 @@ export class SandboxSpecController extends TypertRemoteService {
       // not trigger on the user's behalf.
       return { ok: false, error: `session ${JSON.stringify(sessionId)} is not live in this process (open it first)` }
     }
-    return { session, policy }
+    return { ok: true, session, policy }
   }
 }
+
+/**
+ * A live session plus the policy service, or the user-facing reason it cannot
+ * be used. The literal `ok` discriminator is what lets callers narrow; a
+ * `SandboxSpecView` union member would not narrow because its `error` is
+ * optional.
+ */
+type ResolvedSandboxTarget =
+  | { readonly ok: true; readonly session: Session; readonly policy: SandboxPolicyService }
+  | { readonly ok: false; readonly error: string }
 
 /** Project one session's declared spec + effective policy into the wire view. */
 function view(session: Session, policy: SandboxPolicyService): SandboxSpecView {
