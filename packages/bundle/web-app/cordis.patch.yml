@@ -124,6 +124,12 @@
     - id: settings-controller
       name: '@deepseek-ai/dsh-api-settings-controller'
 
+    # The per-session sandbox boundary (SandboxSpec) over Typert Remote: the
+    # ONLY human write path for `sandbox/spec` (every write stamps
+    # `source: 'user'`; no tool exposes it, so the agent cannot reach it).
+    - id: sandbox-spec-controller
+      name: '@deepseek-ai/dsh-api-sandbox-spec-controller'
+
     # Workspace commands and reconnect-safe projection over Typert Remote.
     - id: workspace-controller
       name: '@deepseek-ai/dsh-api-workspace-controller'

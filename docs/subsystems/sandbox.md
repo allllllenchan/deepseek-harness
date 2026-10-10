@@ -197,15 +197,36 @@ The sandbox-policy service (`ctx.sandboxPolicy`). Owns the deployment default mo
 
 ```ts cordis-catalog
 /**
- * Resolve the complete policy for one capability call. An approved explicit
- * mode outranks the session's last `sandbox/mode` event, which outranks the
- * deployment default. A session cwd is its workspace-write boundary; the
+ * Resolve the complete policy for one capability call. Precedence, weakest
+ * last: an approved explicit mode, the session's last `sandbox/mode` event,
+ * the deployment default; and for the file boundary the session's
+ * `sandbox/spec` (REPLACE semantics for roots), the workspace binding, the
+ * deployment config. A session cwd is its workspace-write boundary; the
  * configured root is the fallback for agentless calls and sessions without a
  * cwd.
  * @param request - optional session and approved mode override.
- * @returns the fully resolved per-call mode and absolute workspace root.
+ * @returns the fully resolved per-call mode and absolute writable roots.
  */
 resolve(request: SandboxPolicyRequest = {}): SandboxExecutionPolicy
+
+/**
+ * Write one session's sandbox spec (the creation-time and GUI write path).
+ * The projection's baseline/supersede rule is authoritative — a second
+ * `'spawn'`-sourced write is recorded but inert, and this method warns when
+ * it sees one, so a caller that expected to move the boundary learns why it
+ * did not.
+ * @param session - the session to bind.
+ * @param spec - the writable roots and/or temp root for this session.
+ * @param source - `'spawn'` (creation) or `'user'` (a human through the GUI).
+ */
+setSessionSpec(session: Session, spec: SessionSandboxSpec, source: SessionSpecSource): void
+
+/**
+ * The session's sealed spec, from the first-write-wins fold.
+ * @param session - session whose log supplies the spec.
+ * @returns the sealed spec, or `undefined` without one.
+ */
+specOf(session: Session): SessionSandboxSpec | undefined
 
 /**
  * Read the session override without applying the deployment default.
