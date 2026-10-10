@@ -124,11 +124,12 @@
     - id: settings-controller
       name: '@deepseek-ai/dsh-api-settings-controller'
 
-    # The per-session sandbox boundary (SandboxSpec) over Typert Remote: the
-    # ONLY human write path for `sandbox/spec` (every write stamps
-    # `source: 'user'`; no tool exposes it, so the agent cannot reach it).
-    - id: sandbox-spec-controller
-      name: '@deepseek-ai/dsh-api-sandbox-spec-controller'
+    # NOTE: the sandbox-spec-controller row is intentionally ABSENT until its
+    # built entry exists (`lib/index.js` + the generated `lib/typert.*`). The
+    # package resolves through node_modules, but the Loader mounts by package
+    # NAME, so a row added before `tsdown --env.DSH_BUILD_FACE host` runs would
+    # fail the boot. Add it back in the same stopped window that runs the build
+    # (see CustomGuard/Doc/gui-plan.md §1).
 
     # Workspace commands and reconnect-safe projection over Typert Remote.
     - id: workspace-controller
