@@ -1777,10 +1777,36 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [],
       },
       {
+        signature: 'readonly extraWritableRoots: readonly string[]',
+        description: 'Configured extra writable roots (already absolute; reduced at resolve time against the live workspace root).',
+        parameters: [],
+      },
+      {
+        signature: 'readonly tempRoot: string | undefined',
+        description: 'Deployment-level private-temp parent, when configured.',
+        parameters: [],
+      },
+      {
+        signature: 'readonly workspaceSandbox: Readonly<Record<string, WorkspaceSandboxDefaults>>',
+        description: 'Per-workspace defaults, keyed as configured (matched at resolve time).',
+        parameters: [],
+      },
+      {
         signature: 'resolve(request: SandboxPolicyRequest = {}): SandboxExecutionPolicy',
-        description: 'Resolve the complete policy for one capability call. An approved explicit mode outranks the session\'s last `sandbox/mode` event, which outranks the deployment default. A session cwd is its workspace-write boundary; the configured root is the fallback for agentless calls and sessions without a cwd.',
+        description: 'Resolve the complete policy for one capability call. Precedence, weakest last: an approved explicit mode, the session\'s last `sandbox/mode` event, the deployment default; and for the file boundary the session\'s `sandbox/spec` (REPLACE semantics for roots), the workspace binding, the deployment config. A session cwd is its workspace-write boundary; the configured root is the fallback for agentless calls and sessions without a cwd.',
         parameters: [{ name: 'request', description: 'optional session and approved mode override.' }],
-        returns: 'the fully resolved per-call mode and absolute workspace root.',
+        returns: 'the fully resolved per-call mode and absolute writable roots.',
+      },
+      {
+        signature: 'setSessionSpec(session: Session, spec: SessionSandboxSpec, source: SessionSpecSource): void',
+        description: 'Write one session\'s sandbox spec (the creation-time and GUI write path). The projection\'s baseline/supersede rule is authoritative — a second `\'spawn\'`-sourced write is recorded but inert, and this method warns when it sees one, so a caller that expected to move the boundary learns why it did not.',
+        parameters: [{ name: 'session', description: 'the session to bind.' }, { name: 'spec', description: 'the writable roots and/or temp root for this session.' }, { name: 'source', description: '`\'spawn\'` (creation) or `\'user\'` (a human through the GUI).' }],
+      },
+      {
+        signature: 'specOf(session: Session): SessionSandboxSpec | undefined',
+        description: 'The session\'s sealed spec, from the first-write-wins fold.',
+        parameters: [{ name: 'session', description: 'session whose log supplies the spec.' }],
+        returns: 'the sealed spec, or `undefined` without one.',
       },
       {
         signature: 'overrideOf(session: Session): SandboxMode | undefined',
@@ -5983,7 +6009,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SandboxExecutionPolicy',
-    declaration: 'export interface SandboxExecutionPolicy {\n    mode: SandboxMode;\n    workspaceRoot: string;\n    sessionId?: SessionId;\n}',
+    declaration: 'export interface SandboxExecutionPolicy {\n    mode: SandboxMode;\n    workspaceRoot: string;\n    extraWritableRoots?: readonly string[];\n    tempRoot?: string;\n    sessionId?: SessionId;\n}',
   },
   {
     name: 'SandboxMode',
@@ -6442,6 +6468,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionResultRange {\n    from?: number;\n    to?: number;\n}',
   },
   {
+    name: 'SessionSandboxSpec',
+    declaration: 'export interface SessionSandboxSpec {\n    writableRoots?: string[] | undefined;\n    tempRoot?: string | undefined;\n}',
+  },
+  {
     name: 'SessionSearchCursor',
     declaration: 'export type SessionSearchCursor = Branded<\'SessionSearchCursor\'>;',
   },
@@ -6484,6 +6514,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionSeqCursor',
     declaration: 'export type SessionSeqCursor = SessionSeq | -1;',
+  },
+  {
+    name: 'SessionSpecSource',
+    declaration: 'export type SessionSpecSource = \'spawn\' | \'user\';',
   },
   {
     name: 'SessionStartSource',
@@ -7744,6 +7778,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkspaceRenameRequest',
     declaration: 'export interface WorkspaceRenameRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly title: string;\n}',
+  },
+  {
+    name: 'WorkspaceSandboxDefaults',
+    declaration: 'export interface WorkspaceSandboxDefaults {\n    extraWritableRoots?: string[];\n    tempRoot?: string;\n}',
   },
   {
     name: 'WorkspaceUnarchiveSessionRequest',
