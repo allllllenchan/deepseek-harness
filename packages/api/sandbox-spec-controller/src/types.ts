@@ -9,6 +9,22 @@
  * @module @deepseek-ai/dsh-api-sandbox-spec-controller/types
  */
 
+/**
+ * The complete boundary a client may declare for one session.
+ *
+ * Owned HERE rather than reusing the policy package's internal type: a Remote
+ * boundary type must be exported from a public non-root type subpath (the
+ * generator enforces it), and the wire contract should not leak the policy
+ * package's declaration anyway. Structurally identical to the policy's
+ * `SessionSandboxSpec`, so it passes straight through.
+ */
+export interface SandboxSpecInput {
+  /** Replaces the root set; the first entry takes the primary root's place (a subdirectory narrows the session). */
+  writableRoots?: string[]
+  /** Private temp parent; must lie outside every writable root. */
+  tempRoot?: string
+}
+
 /** One session's declared sandbox boundary plus the policy it resolves to. */
 export interface SandboxSpecView {
   /** False when the call failed; `error` then says why and the other fields are absent. */

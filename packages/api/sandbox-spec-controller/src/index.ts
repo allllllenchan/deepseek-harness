@@ -27,10 +27,9 @@
 import { Context } from '@deepseek-ai/cordis'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
-import type { SessionSandboxSpec } from '@deepseek-ai/dsh-sandbox-policy'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-import type { SandboxSpecView } from './types.ts'
+import type { SandboxSpecInput, SandboxSpecView } from './types.ts'
 
 export type * from './types.ts'
 
@@ -83,7 +82,7 @@ export class SandboxSpecController extends TypertRemoteService {
    * @returns the view after the write, or a failure object naming the reason.
    */
   @Remote
-  set(sessionId: string, spec: SessionSandboxSpec): SandboxSpecView {
+  set(sessionId: string, spec: SandboxSpecInput): SandboxSpecView {
     const resolved = this.resolve(sessionId)
     if (!resolved.ok) return { ok: false, error: resolved.error }
     try {
