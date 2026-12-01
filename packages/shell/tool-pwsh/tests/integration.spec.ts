@@ -80,8 +80,8 @@ describe.skipIf(!hasPwsh)('pwsh tool over the real pwsh executor', () => {
     const result = await call('pwsh', { command: 'Write-Output hi', description: 'say hi' }, agent())
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected pwsh success')
-    expect(result.value).toMatchObject({ kind: 'foreground', exitCode: 0 })
-    expect(lf(text(result))).toBe('hi\n')
+    expect(result.value).toMatchObject({ kind: 'foreground', exitCode: 0, lastExitCode: null })
+    expect(lf(text(result))).toBe('hi\n[dsh-exit-status] exit_code=0 last_exit_code=null')
   })
 
   it('returns stderr in a marked section and a nonzero exit as a marker, not an error', async () => {
@@ -90,7 +90,7 @@ describe.skipIf(!hasPwsh)('pwsh tool over the real pwsh executor', () => {
       description: 'fail loudly',
     }, agent())
     expect(result.isError).toBe(false)
-    expect(lf(text(result))).toBe('[stderr]\nboom\n[exit code: 3]')
+    expect(lf(text(result))).toBe('[stderr]\nboom\n[dsh-exit-status] exit_code=3 last_exit_code=null\n[exit code: 3]')
   })
 
   it('resolves relative paths in the session workspace', async () => {
@@ -99,7 +99,7 @@ describe.skipIf(!hasPwsh)('pwsh tool over the real pwsh executor', () => {
       description: 'read greeting',
     }, agent())
     expect(result.isError).toBe(false)
-    expect(lf(text(result))).toBe('hello pwsh\n')
+    expect(lf(text(result))).toBe('hello pwsh\n[dsh-exit-status] exit_code=0 last_exit_code=null')
   })
 
   it('a per-call timeout kills the run and reports the timed-out marker, not an error', async () => {

@@ -10,6 +10,7 @@ import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import { escalationHintMarker, sandboxDenialMarker } from '@deepseek-ai/dsh-sandbox'
 import type { ShellProcess, ShellSandboxInfo } from '@deepseek-ai/dsh-shell'
 import type { JobChunk, JobHooks, JobOutcome, JobOutputSource } from '@deepseek-ai/dsh-jobs'
+import { stripLastExitCode } from './render.ts'
 
 /* jscpd:ignore-start -- deliberate twin of dsh-tool-bash/background.ts (Agent Note). */
 
@@ -71,7 +72,12 @@ export function processSources(proc: () => Pick<ShellProcess, 'observed'> | unde
     channel,
     read: (fromByte) => {
       const live = proc()
-      return live === undefined ? { text: '', nextOffset: fromByte, lossy: false } : live.observed[channel].readFrom(fromByte)
+      if (live === undefined) return { text: '', nextOffset: fromByte, lossy: false }
+      const read = live.observed[channel].readFrom(fromByte)
+      // A promoted foreground command carries the sentinel epilogue, so the
+      // harness line comes back out here too — later `job_output` reads must
+      // not show plumbing.
+      return channel === 'stdout' ? { ...read, text: stripLastExitCode(read.text).text } : read
     },
   })
   return [source('stdout'), source('stderr')]

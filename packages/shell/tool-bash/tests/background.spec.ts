@@ -250,7 +250,7 @@ describe('foreground commands as jobs', () => {
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected a foreground result')
     expect(result.value).toMatchObject({ kind: 'foreground', exitCode: 0, stdout: { text: 'done\n' }, stderr: { text: 'warn\n' } })
-    expect(text(result)).toBe('done\n[stderr]\nwarn\n')
+    expect(text(result)).toBe('done\n[stderr]\nwarn\n[dsh-exit-status] exit_code=0 last_exit_code=0')
     expect(ctx.jobs.list()).toEqual([])
     // Registered at the start, settled while awaited, removed with the result.
     expect(seen.filter(type => type !== 'output')).toEqual(['registered', 'settled:true', 'removed'])

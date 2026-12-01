@@ -62,7 +62,7 @@ describe.skipIf(!hasPwsh)('tool-pwsh through a real Loader composition', () => {
       schemaHasRunInBackground: true,
       promptHasMarkerSection: true,
     })
-    expect(report?.foregroundText).toBe('loader-ok\n')
+    expect(report?.foregroundText).toBe('loader-ok\n[dsh-exit-status] exit_code=0 last_exit_code=null')
     expect(report?.backgroundText).toContain('loader-bg-ok')
     expect(report?.backgroundText).toContain('[status: completed, exit code: 0]')
     // 15s of vitest headroom past the subprocess deadline, mirroring

@@ -8,26 +8,179 @@ import type { ShellRunResult, ShellSandboxInfo, CollectedOutput } from '@deepsee
 import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import { escalationHintMarker, sandboxDenialMarker } from '@deepseek-ai/dsh-sandbox'
 
+/**
+ * The harness-owned sentinel a foreground command's appended epilogue writes,
+ * immediately followed by the `$?` the script left behind. The receipt never
+ * shows the sentinel: the executed command carries it and
+ * {@link stripLastExitCode} takes it back out of the captured stream, so the
+ * value becomes a structured field instead of text the model has to trust.
+ */
+export const LAST_EXIT_CODE_MARKER = '__DSH_LASTEXITCODE__='
+
+/**
+ * The epilogue appended to one foreground command (on its own lines, one
+ * newline after the model's script):
+ *
+ * ```sh
+ * __dsh_status=$?
+ * printf '__DSH_LASTEXITCODE__=%s\n' "$__dsh_status"
+ * exit "$__dsh_status"
+ * ```
+ *
+ * The status has to be read and then re-exited, because `bash -c` reports its
+ * LAST command's status: a plain `printf` epilogue would silently turn every
+ * exit code into 0, so this is what keeps `exit_code` byte-identical to the
+ * unwrapped run. On this tool the captured value therefore equals `exit_code`
+ * by construction — the field exists so both shell tools state their status the
+ * same way, and only pwsh can hold a different number.
+ *
+ * What this cannot see, by construction: a script that ends with `exit N`
+ * (the epilogue never runs, so the value is unknown and `exit_code` alone is
+ * authoritative), `set -e` exiting early, and a script that redirects its own
+ * stdout to a file. All degrade to `last_exit_code=null`; none is an error,
+ * and none changes `exit_code`.
+ */
+export const LAST_EXIT_CODE_EPILOGUE = [
+  '__dsh_status=$?',
+  `printf '${LAST_EXIT_CODE_MARKER}%s\\n' "$__dsh_status"`,
+  'exit "$__dsh_status"',
+].join('\n')
+
+/** Author-written exit-code claims the receipt must not treat as evidence. */
+const SELF_REPORTED_EXIT_CODE = /\[exit(?: code)?\s*[:=]\s*(\d+)\]/g
+
+/**
+ * Append the {@link LAST_EXIT_CODE_EPILOGUE} to one foreground command. The
+ * separator is a newline rather than `;` so a trailing `#` comment cannot
+ * swallow the epilogue.
+ * @param command - the model's own script.
+ * @returns the command the executor runs: the script, then the sentinel epilogue.
+ */
+export function withLastExitCodeEpilogue(command: string): string {
+  return `${command}\n${LAST_EXIT_CODE_EPILOGUE}`
+}
+
+/**
+ * Take the sentinel line out of a captured stream and report the value it
+ * carried — the inverse of {@link withLastExitCodeEpilogue}. Every occurrence
+ * is removed (a script that prints the literal marker would otherwise leave
+ * text behind), and the value comes from the LAST occurrence, which is always
+ * the harness's own epilogue because it runs last.
+ * @param text - one captured stream (stdout for a real run).
+ * @returns the stream text without sentinel lines, plus the reported `$?` — a
+ *   number, or `null` when the epilogue never ran or the value was not a plain
+ *   integer.
+ */
+export function stripLastExitCode(text: string): { text: string; lastExitCode: number | null } {
+  if (!text.includes(LAST_EXIT_CODE_MARKER)) return { text, lastExitCode: null }
+  let stripped = text
+  let lastExitCode: number | null = null
+  let last = true
+  for (;;) {
+    const at = stripped.lastIndexOf(LAST_EXIT_CODE_MARKER)
+    if (at < 0) break
+    // The value runs to the end of the sentinel's line; its own newline leaves
+    // with it so a stripped stream is byte-identical to the unwrapped one.
+    const valueEnd = stripped.indexOf('\n', at)
+    const raw = stripped.slice(at + LAST_EXIT_CODE_MARKER.length, valueEnd < 0 ? stripped.length : valueEnd)
+    if (last) {
+      const value = raw.replace(/\r$/, '').trim()
+      lastExitCode = /^\d+$/.test(value) ? Number(value) : null
+      last = false
+    }
+    stripped = stripped.slice(0, at) + stripped.slice(valueEnd < 0 ? stripped.length : valueEnd + 1)
+  }
+  return { text: stripped, lastExitCode }
+}
+
+/** Options a composition passes to its renderer. */
+export interface RenderOptions {
+  /**
+   * Warn when the command's own output claims an exit code that differs from
+   * the real one (default true). A hot-switchable config so an operator can
+   * silence the heuristic while keeping the structured field.
+   */
+  warnOnSelfReportedExitCode?: boolean
+}
+
+/** The renderable foreground result shape: the executor result plus the structured facts a kill adds. */
+export type RenderableBashResult = ShellRunResult & {
+  /** The `$?` the script left behind, or null when the epilogue never ran. */
+  lastExitCode?: number | null
+  /** The reason the command was stopped from outside the call, when a job kill ended it. */
+  stopped?: string
+}
+
 /** Append the truncation notice (with the full-output spill path) to a stream's text. */
 function streamText(output: CollectedOutput): string {
   if (!output.truncated) return output.text
   return `${output.text}\n[output truncated; full output: ${output.spillPath ?? '(unavailable)'}]`
 }
 
+/** Render one `last_exit_code` value: the number, else the literal `null`. */
+function formatLastExitCode(lastExitCode: number | null | undefined): string {
+  return lastExitCode === null || lastExitCode === undefined ? 'null' : String(lastExitCode)
+}
+
+/**
+ * The structured exit-status marker and, when the body claims a different
+ * code, the mismatch warning. Both are harness-authored: they are appended
+ * after the body, so a code the command prints itself can never be mistaken
+ * for either — and `exit_code` is the process's own exit code, never a value
+ * read back out of the output.
+ * @param result - the completed foreground run.
+ * @param body - the rendered output body, before any marker.
+ * @param options - the composition's rendering options.
+ * @returns the markers to append, status line first; empty for a run without a
+ *   completed process status (interrupted, denied, or no exit code at all).
+ */
+function exitStatusMarkers(result: RenderableBashResult, body: string, options: RenderOptions): string[] {
+  if (result.exitCode === null) return []
+  // An interrupted or denied run reports its interruption instead: its exit
+  // code describes the kill, not the command.
+  if (result.timedOut || result.stopped !== undefined || result.signal !== null) return []
+  if (result.sandbox?.denied === true) return []
+  const lines = [`[dsh-exit-status] exit_code=${result.exitCode} last_exit_code=${formatLastExitCode(result.lastExitCode)}`]
+  if (options.warnOnSelfReportedExitCode ?? true) {
+    for (const claimed of selfReportedExitCodes(body)) {
+      if (claimed === result.exitCode) continue
+      const tail = claimed === result.lastExitCode ? ` (matches last_exit_code=${claimed})` : ''
+      lines.push(`[dsh-warning] self-reported exit code ${claimed} does not match actual exit_code=${result.exitCode}${tail}`)
+    }
+  }
+  return lines
+}
+
+/** The distinct exit codes the body claims, ascending, so the warning list is stable. */
+function selfReportedExitCodes(body: string): number[] {
+  const claimed = new Set<number>()
+  for (const match of body.matchAll(SELF_REPORTED_EXIT_CODE)) {
+    if (match[1] !== undefined) claimed.add(Number(match[1]))
+  }
+  return [...claimed].sort((left, right) => left - right)
+}
+
 /**
  * Shape one finished run into the text the model sees: stdout, then a marked
  * stderr section, then exit-status markers. Non-zero exits are reported, not
  * errored — the model decides how to react; only infrastructure failures
- * (spawn errors, aborts) surface as isError results.
+ * (spawn errors, aborts) surface as isError results. Every run that settled
+ * without interruption states its status in the structured `[dsh-exit-status]`
+ * line, including a clean exit.
  * @param result - the completed foreground run from the executor.
  * @param escalationModes - the escalation targets this composition advertises;
  *   non-empty adds the same-turn escalation hint after a denial marker
  *   (default `[]`: no hint).
- * @returns the model-facing text: output body (or `(no output)`), then any timeout/stopped/signal/exit markers, each on its own line.
+ * @param options - the composition's rendering options (default: warn on a
+ *   self-report mismatch).
+ * @returns the model-facing text: output body (or `(no output)`), then the
+ *   structured status line, any mismatch warning, then any timeout/stopped/signal/exit markers, each on its own line. The legacy
+ *   exit marker stays last because `parseExitStatus` anchors there.
  */
 export function renderResult(
-  result: ShellRunResult & { stopped?: string },
+  result: RenderableBashResult,
   escalationModes: readonly SandboxMode[] = [],
+  options: RenderOptions = {},
 ): string {
   const out = streamText(result.stdout)
   const err = streamText(result.stderr)
@@ -54,6 +207,9 @@ export function renderResult(
   // A kill from outside the call (the human stopping its job) is not a
   // command failure: the reason tells the model not to retry.
   if (result.stopped !== undefined) markers.push(`[stopped: ${result.stopped}]`)
+  // The structured status sits before the legacy marker so `parseExitStatus`
+  // (and the UI exit pill) keeps its end-of-text anchor.
+  markers.push(...exitStatusMarkers(result, body, options))
   if (result.signal !== null) {
     markers.push(`[killed by signal: ${result.signal}]`)
   } else if (result.exitCode !== 0) {

@@ -116,7 +116,7 @@ describe('bash tool through the agent loop', () => {
     await waitForIdle(ctx, agent)
 
     const result = findEvent(events(agent), 'tool/result')
-    expect(resultText(result)).toBe(`${dshHome}\n1\nsession-env-id\nunset\n`)
+    expect(resultText(result)).toBe(`${dshHome}\n1\nsession-env-id\nunset\n[dsh-exit-status] exit_code=0 last_exit_code=0`)
     await handle.dispose()
   })
 
@@ -137,7 +137,7 @@ describe('bash tool through the agent loop', () => {
 
     const toolResult = findEvent(log, 'tool/result')
     expect(toolResult.data.message.isError).toBe(false)
-    expect(resultText(toolResult)).toBe('integration-ok\n')
+    expect(resultText(toolResult)).toBe('integration-ok\n[dsh-exit-status] exit_code=0 last_exit_code=0')
 
     // The second model call saw the tool result in its derived history.
     const lastRequest = adapter.requests.at(-1)

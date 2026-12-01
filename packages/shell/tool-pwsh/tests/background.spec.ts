@@ -312,7 +312,7 @@ describe('foreground commands as jobs (pwsh)', () => {
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected a foreground result')
     expect(result.value).toMatchObject({ kind: 'foreground', exitCode: 0, stdout: { text: 'done\n' } })
-    expect((result.content[0] as { text: string }).text).toBe('done\n')
+    expect((result.content[0] as { text: string }).text).toBe('done\n[dsh-exit-status] exit_code=0 last_exit_code=null')
     expect(ctx.jobs.list()).toEqual([])
     expect(seen.filter(type => type !== 'output')).toEqual(['registered', 'settled:true', 'removed'])
   })

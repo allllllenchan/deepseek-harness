@@ -25,7 +25,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as ToolBash from '@deepseek-ai/dsh-tool-bash'
 import * as BashEnvPlugin from '@deepseek-ai/dsh-shell-env'
 import { processOutcome } from '../src/background.ts'
-import { renderJobRead, renderResult } from '../src/render.ts'
+import { renderJobRead, renderResult, withLastExitCodeEpilogue } from '../src/render.ts'
 
 /** Empty offset readers for fakes that never produce output. */
 const silentReader = { readFrom: (fromByte: number) => ({ text: '', nextOffset: fromByte, lossy: false }) }
@@ -162,7 +162,7 @@ class RecordingSandboxExecutor extends ShellExecutor {
       sandbox: {
         mode: spec.sandboxPolicy?.mode ?? 'read-only',
         denied: false,
-        ...spec.command === 'without optional sandbox facts'
+        ...spec.command.startsWith('without optional sandbox facts')
           ? {}
           : { enforcement: 'full' as const, runnerFailed: false },
       },
@@ -259,19 +259,19 @@ describe('bash tool', () => {
       stdout: { text: 'hello\n', truncated: false },
       stderr: { text: '', truncated: false },
     })
-    expect(text(result)).toBe('hello\n')
+    expect(text(result)).toBe('hello\n[dsh-exit-status] exit_code=0 last_exit_code=0')
   })
 
   it('reports (no output) for silent commands', async () => {
     const ctx = await setup()
     const result = await call(ctx, 'bash', { command: 'true', description: 'test command' })
-    expect(text(result)).toBe('(no output)')
+    expect(text(result)).toBe('(no output)\n[dsh-exit-status] exit_code=0 last_exit_code=0')
   })
 
   it('marks stderr sections', async () => {
     const ctx = await setup()
     const result = await call(ctx, 'bash', { command: 'echo out; echo err >&2', description: 'test command' })
-    expect(text(result)).toBe('out\n[stderr]\nerr\n')
+    expect(text(result)).toBe('out\n[stderr]\nerr\n[dsh-exit-status] exit_code=0 last_exit_code=0')
     expect(result.isError).toBe(false)
   })
 
@@ -279,7 +279,7 @@ describe('bash tool', () => {
     const ctx = await setup()
     const result = await call(ctx, 'bash', { command: 'echo failing; exit 3', description: 'test command' })
     expect(result.isError).toBe(false)
-    expect(text(result)).toBe('failing\n[exit code: 3]')
+    expect(text(result)).toBe('failing\n[dsh-exit-status] exit_code=3 last_exit_code=null\n[exit code: 3]')
   })
 
   it('reports timeout kills with both markers (timeout first)', async () => {
@@ -526,7 +526,7 @@ describe('the background surface follows the job registry', () => {
     expect(ctx.tools.get('bash')).toBeDefined()
     expect(backgroundAdvertised(ctx)).toBe(false)
     const foreground = await call(ctx, 'bash', { command: 'echo plain', description: 'test command' })
-    expect(text(foreground)).toBe('plain\n')
+    expect(text(foreground)).toBe('plain\n[dsh-exit-status] exit_code=0 last_exit_code=0')
   })
 
   it('disposing the tool plugin while a registry is present removes the tool without restoring anything', async () => {
@@ -740,7 +740,7 @@ describe('sandbox escalation through the generic task producer', () => {
         command: 'true', description: 'ordinary', ...justification === undefined ? {} : { justification },
       }, sandboxAgent('workspace-write'))
       expect(result.isError, text(result)).toBe(false)
-      expect(text(result)).toBe('ok')
+      expect(text(result)).toBe('ok\n[dsh-exit-status] exit_code=0 last_exit_code=null')
       expect(bash.modes).toEqual(['workspace-write'])
       expect(prompted).not.toHaveBeenCalled()
     } finally {
@@ -1070,7 +1070,7 @@ describe('renderResult', () => {
 
   it('renders stderr-only output without a stdout prefix', () => {
     expect(renderResult({ ...base, stderr: { text: 'err\n', truncated: false } }))
-      .toBe('[stderr]\nerr\n')
+      .toBe('[stderr]\nerr\n[dsh-exit-status] exit_code=0 last_exit_code=null')
   })
 
   it('adds a separator when stdout does not end with a newline', () => {
@@ -1078,12 +1078,12 @@ describe('renderResult', () => {
       ...base,
       stdout: { text: 'out', truncated: false },
       stderr: { text: 'err', truncated: false },
-    })).toBe('out\n[stderr]\nerr')
+    })).toBe('out\n[stderr]\nerr\n[dsh-exit-status] exit_code=0 last_exit_code=null')
   })
 
   it('appends exit-code markers after a newline for unterminated output', () => {
     expect(renderResult({ ...base, exitCode: 7, stdout: { text: 'x', truncated: false } }))
-      .toBe('x\n[exit code: 7]')
+      .toBe('x\n[dsh-exit-status] exit_code=7 last_exit_code=null\n[exit code: 7]')
   })
 
   it('renders signal kills without the timeout marker when not timed out', () => {
@@ -1108,7 +1108,7 @@ describe('renderResult', () => {
 
   it('notes truncation with a fallback when the spill path is missing', () => {
     expect(renderResult({ ...base, stdout: { text: 'tail', truncated: true } }))
-      .toBe('tail\n[output truncated; full output: (unavailable)]')
+      .toBe('tail\n[output truncated; full output: (unavailable)]\n[dsh-exit-status] exit_code=0 last_exit_code=null')
   })
 
   it('reports sandbox denials before exit status and hints only when escalation is advertised', () => {
@@ -1435,7 +1435,7 @@ describe('the model-facing bash tool builds its request from named args only (no
     })
     expect(bash.requests).toHaveLength(1)
     const request = bash.requests[0]!
-    expect(request.command).toBe('echo hi')
+    expect(request.command).toBe(withLastExitCodeEpilogue('echo hi'))
     expect('env' in request).toBe(false)
     expect('stdin' in request).toBe(false)
     expect('stdoutMaxBytes' in request).toBe(false)

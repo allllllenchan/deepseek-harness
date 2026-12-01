@@ -35,7 +35,7 @@ import { escalationHintMarker, sandboxDenialMarker } from '@deepseek-ai/dsh-sand
 import * as ToolPwsh from '@deepseek-ai/dsh-tool-pwsh'
 import * as BashEnvPlugin from '@deepseek-ai/dsh-shell-env'
 import { processOutcome } from '../src/background.ts'
-import { renderPwshJobRead, renderPwshResult } from '../src/render.ts'
+import { renderPwshJobRead, renderPwshResult, withLastExitCodeEpilogue } from '../src/render.ts'
 
 /** Empty offset readers for fakes that never produce output. */
 const silentReader = { readFrom: (fromByte: number) => ({ text: '', nextOffset: fromByte, lossy: false }) }
@@ -203,7 +203,7 @@ class ConfiningFakeBash extends ShellExecutor {
         sandbox: {
           mode: spec.sandboxPolicy?.mode ?? 'read-only',
           denied: false,
-          ...spec.command === 'without optional sandbox facts'
+          ...spec.command.startsWith('without optional sandbox facts')
             ? {}
             : { enforcement: 'full' as const, runnerFailed: false },
         },
@@ -418,7 +418,9 @@ describe('execution through the bash seam', () => {
     }, agent)
     expect(result.isError).toBe(false)
     const request = bash.requests[0]
-    expect(request?.command).toBe('Write-Output hi')
+    // A foreground command carries the sentinel epilogue that reports the
+    // script's final `$LASTEXITCODE`; the model's own text leads it verbatim.
+    expect(request?.command).toBe(withLastExitCodeEpilogue('Write-Output hi'))
     expect(request?.workdir).toBe('/sessions/s1')
     expect(request?.timeoutMs).toBe(1234)
     expect(request?.dshEnv).toEqual({
@@ -478,6 +480,7 @@ describe('execution through the bash seam', () => {
     expect(result.value).toEqual({
       kind: 'foreground',
       exitCode: 2,
+      lastExitCode: null,
       signal: null,
       timedOut: false,
       aborted: false,
@@ -485,18 +488,19 @@ describe('execution through the bash seam', () => {
       stdout: { text: 'out\n', truncated: false },
       stderr: { text: 'err\n', truncated: false },
     })
-    expect(text(result)).toBe('out\n[stderr]\nerr\n[exit code: 2]')
+    expect(text(result)).toBe('out\n[stderr]\nerr\n[dsh-exit-status] exit_code=2 last_exit_code=null\n[exit code: 2]')
   })
 
-  it('renders a clean exit without a marker and an empty body as (no output)', async () => {
+  it('renders a clean exit without a legacy marker, and an empty body as (no output)', async () => {
     const { ctx, bash } = await setup()
     bash.handler = () => runResult('hi\n')
     const clean = await call(ctx, 'pwsh', { command: 'Write-Output hi', description: 'say hi' })
-    expect(text(clean)).toBe('hi\n')
+    // A clean exit has no legacy marker, but it still states its status.
+    expect(text(clean)).toBe('hi\n[dsh-exit-status] exit_code=0 last_exit_code=null')
 
     bash.handler = () => runResult('')
     const empty = await call(ctx, 'pwsh', { command: 'Write-Output -NoNewline ""', description: 'nothing' })
-    expect(text(empty)).toBe('(no output)')
+    expect(text(empty)).toBe('(no output)\n[dsh-exit-status] exit_code=0 last_exit_code=null')
   })
 
   it('renders stderr-only output without a stdout prefix', async () => {
@@ -506,7 +510,7 @@ describe('execution through the bash seam', () => {
       exitCode: 1,
     })
     const result = await call(ctx, 'pwsh', { command: 'fail', description: 'fail' })
-    expect(text(result)).toBe('[stderr]\nerr\n[exit code: 1]')
+    expect(text(result)).toBe('[stderr]\nerr\n[dsh-exit-status] exit_code=1 last_exit_code=null\n[exit code: 1]')
   })
 
   it('inserts the separating newline before the stderr section when stdout lacks one', async () => {
@@ -516,7 +520,7 @@ describe('execution through the bash seam', () => {
       exitCode: 1,
     })
     const result = await call(ctx, 'pwsh', { command: 'fail', description: 'fail' })
-    expect(text(result)).toBe('out\n[stderr]\nerr\n[exit code: 1]')
+    expect(text(result)).toBe('out\n[stderr]\nerr\n[dsh-exit-status] exit_code=1 last_exit_code=null\n[exit code: 1]')
   })
 
   it('renders the truncation notice with the spill path, then markers', async () => {
@@ -526,7 +530,8 @@ describe('execution through the bash seam', () => {
       stderr: { text: '', truncated: false },
     })
     const result = await call(ctx, 'pwsh', { command: 'noisy', description: 'noise' })
-    expect(text(result)).toBe('tail\n[output truncated; full output: /spill/out.log]')
+    expect(text(result))
+      .toBe('tail\n[output truncated; full output: /spill/out.log]\n[dsh-exit-status] exit_code=0 last_exit_code=null')
 
     bash.handler = () => runResult('', { timedOut: true, exitCode: null, signal: 'SIGTERM', timeoutMs: 500 })
     const timedOut = await call(ctx, 'pwsh', { command: 'slow', description: 'slow' })
@@ -541,7 +546,8 @@ describe('execution through the bash seam', () => {
       stderr: { text: '', truncated: false },
     })
     const result = await call(ctx, 'pwsh', { command: 'noisy', description: 'noise' })
-    expect(text(result)).toBe('tail\n[output truncated; full output: (unavailable)]')
+    expect(text(result))
+      .toBe('tail\n[output truncated; full output: (unavailable)]\n[dsh-exit-status] exit_code=0 last_exit_code=null')
   })
 
   it('translates an aborted run into the TOOL_ABORTED HarnessError', async () => {
@@ -958,7 +964,7 @@ describe('the background surface follows the job registry', () => {
     expect(backgroundAdvertised(ctx)).toBe(false)
     bash.handler = () => runResult('plain\n')
     const foreground = await call(ctx, 'pwsh', { command: 'Write-Output plain', description: 'test command' })
-    expect(text(foreground)).toBe('plain\n')
+    expect(text(foreground)).toBe('plain\n[dsh-exit-status] exit_code=0 last_exit_code=null')
     expect(bash.specs.at(-1)?.onExpiry).toBe('kill')
   })
 
@@ -984,9 +990,9 @@ describe('UI presentation', () => {
     const result = await call(ctx, 'pwsh', args)
     const view = ctx.tools.get('pwsh')?.presentResult?.(args, result)
     // A terminal result keeps the RAW bytes (newlines intact) a terminal
-    // renderer needs; a clean run renders no exit marker, so the body is the
-    // raw output with a clean exit-0 pill, mirroring the bash tool.
-    expect(view).toEqual({ card: 'terminal', output: 'hi\n', exitCode: 0 })
+    // renderer needs; a clean run renders no legacy exit marker, so the body is
+    // the raw output plus the structured status line, with a clean exit-0 pill.
+    expect(view).toEqual({ card: 'terminal', output: 'hi\n[dsh-exit-status] exit_code=0 last_exit_code=null', exitCode: 0 })
   })
 
   it('the pending call view is a terminal card carrying command, description, and optional cwd', async () => {
@@ -1127,7 +1133,8 @@ describe('renderPwshResult sandbox markers', () => {
   })
 
   it('a confined run without a denial adds no sandbox marker', () => {
-    expect(renderPwshResult({ ...base, sandbox: { mode: 'read-only', denied: false } })).toBe('out\n')
+    expect(renderPwshResult({ ...base, sandbox: { mode: 'read-only', denied: false } }))
+      .toBe('out\n[dsh-exit-status] exit_code=0 last_exit_code=null')
   })
 })
 

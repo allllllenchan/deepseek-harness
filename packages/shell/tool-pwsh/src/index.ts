@@ -37,7 +37,7 @@ import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
 import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellRunResult } from '@deepseek-ai/dsh-shell'
 import { parseExitStatus } from '@deepseek-ai/dsh-shell'
 import { processJob, processOutcome, processSources, ringDelta } from './background.ts'
-import { renderPwshJobRead, renderPwshPromoted, renderPwshResult } from './render.ts'
+import { renderPwshJobRead, renderPwshPromoted, renderPwshResult, stripLastExitCode, withLastExitCodeEpilogue } from './render.ts'
 import type { RenderablePwshResult } from './render.ts'
 
 declare module '@deepseek-ai/dsh-jobs' {
@@ -78,6 +78,13 @@ export interface Config {
    * notice (default 256KiB). Foreground results keep the executor's own bound.
    */
   maxResultBytes?: number
+  /**
+   * Warn when the command's own output claims an exit code that differs from
+   * the real one — `[exit code: N]` / `[exit=N]` printed by the script itself
+   * (default true). The structured `[dsh-exit-status]` line always carries the
+   * real codes; this switch only silences the mismatch heuristic.
+   */
+  warnOnSelfReportedExitCode?: boolean
 }
 
 /** Runtime configuration schema for the pwsh tool plugin. */
@@ -85,6 +92,7 @@ export const Config: z<Config> = z.object({
   enableRunInBackground: z.boolean().default(true),
   promoteOnTimeout: z.boolean().default(true),
   maxResultBytes: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_MAX_RESULT_BYTES),
+  warnOnSelfReportedExitCode: z.boolean().default(true),
 })
 /* jscpd:ignore-end */
 
@@ -103,6 +111,12 @@ interface PwshToolArgs {
 interface PwshForegroundResult {
   kind: 'foreground'
   exitCode: number | null
+  /**
+   * The `$LASTEXITCODE` the script left behind (the native child's status,
+   * which the pwsh process's own exit code does not carry), or null when the
+   * epilogue never ran or the variable was unset.
+   */
+  lastExitCode: number | null
   signal: NodeJS.Signals | null
   timedOut: boolean
   aborted: boolean
@@ -196,20 +210,24 @@ function resolveWorkdir(modelWorkdir: string | undefined, exec: { agent?: Agent 
 
 /** Detach the executor DTO from readonly Service Definition types into plain JSON data. */
 function canonicalPwshResult(result: ShellRunResult): PwshForegroundResult {
-  const output = (stream: ShellRunResult['stdout']) => ({
-    text: stream.text,
+  const output = (stream: ShellRunResult['stdout'], text = stream.text) => ({
+    text,
     truncated: stream.truncated,
     ...stream.spillPath !== undefined ? { spillPath: stream.spillPath } : {},
   })
+  // The sentinel epilogue is harness plumbing, never receipt text: its line
+  // leaves the stream here and its value becomes the structured field.
+  const stdout = stripLastExitCode(result.stdout.text)
   return {
     kind: 'foreground',
     exitCode: result.exitCode,
+    lastExitCode: stdout.lastExitCode,
     signal: result.signal,
     timedOut: result.timedOut,
     aborted: result.aborted,
     timeoutMs: result.timeoutMs,
     /* jscpd:ignore-start -- the canonical projection and background-handle shape mirror dsh-tool-bash's by design (Agent Note). */
-    stdout: output(result.stdout),
+    stdout: output(result.stdout, stdout.text),
     stderr: output(result.stderr),
     ...result.sandbox !== undefined ? {
       sandbox: {
@@ -223,10 +241,30 @@ function canonicalPwshResult(result: ShellRunResult): PwshForegroundResult {
 }
 
 /** The structured abort the foreground paths throw when the caller cancels the call. */
-function toolAborted(): HarnessError {
-  const error = new HarnessError('tool call aborted', TOOL_ABORTED)
+function toolAborted(partial?: string): HarnessError {
+  // The message keeps its exact historical text when the cancelled call had
+  // produced nothing; a call that had already written output carries it, so a
+  // cancelled receipt no longer hides what the command did before the kill.
+  const message = partial === undefined || partial.length === 0
+    ? 'tool call aborted'
+    : `tool call aborted; output produced before the abort:\n${partial}`
+  const error = new HarnessError(message, TOOL_ABORTED)
   error.name = 'AbortError'
   return error
+}
+
+/**
+ * The output an aborted run had already produced, as the abort's evidence.
+ * @param result - the settled foreground projection of the cancelled run.
+ * @returns the stdout and `[stderr]` section text (sentinel already stripped),
+ *   or undefined when the run produced nothing.
+ */
+function abortedPartial(result: ShellRunResult): string | undefined {
+  const stdout = stripLastExitCode(result.stdout.text).text
+  const stderr = stripLastExitCode(result.stderr.text).text
+  if (stdout.length === 0) return stderr.length === 0 ? undefined : `[stderr]\n${stderr}`
+  if (stderr.length === 0) return stdout
+  return `${stdout.endsWith('\n') ? stdout : `${stdout}\n`}[stderr]\n${stderr}`
 }
 
 /** A registered command: its id, the process once the starter spawned it, and the reason an outside kill gave. */
@@ -250,6 +288,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   // tools to collect and stop it, and the registry itself at execution time.
   const promoteOnTimeout = (config.promoteOnTimeout ?? true) && backgroundEnabled
   const maxResultBytes = config.maxResultBytes ?? DEFAULT_MAX_RESULT_BYTES
+  const warnOnSelfReportedExitCode = config.warnOnSelfReportedExitCode ?? true
   if (!Number.isSafeInteger(maxResultBytes) || maxResultBytes < 1) {
     throw new Error('tool-pwsh: maxResultBytes must be a positive whole number of bytes')
   }
@@ -384,6 +423,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         return {
           kind: 'foreground' as const,
           exitCode: null,
+          lastExitCode: null,
           signal: null,
           timedOut: true,
           aborted: false,
@@ -485,6 +525,7 @@ export function apply(ctx: Context, config: Config = {}): void {
               properties: {
                 kind: { type: 'string', required: true, const: 'foreground' },
                 exitCode: { required: true, oneOf: [{ type: 'integer' }, { type: 'null' }] },
+                lastExitCode: { required: true, oneOf: [{ type: 'integer' }, { type: 'null' }] },
                 signal: { required: true, oneOf: [{ type: 'string' }, { type: 'null' }] },
                 timedOut: { type: 'boolean', required: true },
                 aborted: { type: 'boolean', required: true },
@@ -531,7 +572,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             ? `started background job ${value.jobId}`
             : value.kind === 'promoted'
               ? renderPwshPromoted(value)
-              : renderPwshResult(value as RenderablePwshResult, escalationModes),
+              : renderPwshResult(value as RenderablePwshResult, escalationModes, { warnOnSelfReportedExitCode }),
         }],
       },
       /* jscpd:ignore-start -- the execute path mirrors dsh-tool-bash's by design (see the pwsh-tool-and-executor Agent Note). */
@@ -547,7 +588,10 @@ export function apply(ctx: Context, config: Config = {}): void {
           : { ...(standingPolicy as SandboxExecutionPolicy), mode: approvedMode }
         const workdir = resolveWorkdir(args.workdir, exec)
         const request: ShellExecRequest = {
-          command: args.command,
+          // A foreground command carries the sentinel epilogue that reports the
+          // script's final `$LASTEXITCODE`; a background job's receipt is its
+          // output stream, so it runs the model's command unmodified.
+          command: args.run_in_background === true ? args.command : withLastExitCodeEpilogue(args.command),
           ...workdir !== undefined ? { workdir } : {},
           ...args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {},
           dshEnv: ctx.shellEnv.collect(exec),
@@ -582,7 +626,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         }
         const foreground = await ctx.shell.execute(ctx.shell.resolve({ ...request, signal: exec.signal }))
         const result = await foreground.result()
-        if (result.aborted) throw toolAborted()
+        if (result.aborted) throw toolAborted(abortedPartial(result))
         return canonicalPwshResult(result)
       },
       /* jscpd:ignore-end */
