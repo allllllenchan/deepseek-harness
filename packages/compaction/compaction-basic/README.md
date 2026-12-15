@@ -226,7 +226,15 @@ Output EXACTLY the Markdown structure below: keep every section, in order. Use t
 - [the single next action, directly in line with the most recent request, or "(none)"]
 
 ## Critical Context
-- [decisions and their rationale, constraints, user preferences, open questions, data needed to continue]
+- Settled decisions (do not revisit): [decisions and their rationale, constraints, settled user preferences, and user corrections that decided a choice]
+- Open questions / unresolved: [open questions, conflicting evidence, and data still needed to continue]
+
+## Open References
+- [exact absolute path: one-line purpose; covers documents read, cited, or edited in this span, even when not edited]
+- [List at most 8 entries ordered by most recent use (not by call count); omit older documents unless the exception below applies]
+- [Exception that does not count toward the 8: list every document that a Pending Jobs item, the Next Step, or an unresolved decision depends on, even if older than the 8 most recent — including a contract, specification, or runbook referred to by topic in those items]
+- [Copy every path verbatim from the conversation above, including the drive letter and separators; do not resolve a relative path into an absolute path, change a drive letter, or invent a path — omit any document whose absolute path did not appear verbatim]
+- [Every absolute path written in Pending Jobs, Next Step, or Critical Context must also appear verbatim here; if it is not listed here, do not write that absolute path there]
 
 Rules:
 - Write concise English engineering prose. Preserve exact file paths, commands, error strings, identifiers, numeric values, function signatures, and syntax fragments.

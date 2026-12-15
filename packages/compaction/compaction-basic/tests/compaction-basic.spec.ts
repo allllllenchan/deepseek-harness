@@ -1458,7 +1458,29 @@ describe('default one-shot summarizer', () => {
       purpose: 'compaction',
     })
     const instruction = adapter.lastOptions?.messages.at(-1)?.content[0]
-    expect(instruction?.type === 'text' ? instruction.text : '').toContain('## Primary Request and Intent')
+    const text = instruction?.type === 'text' ? instruction.text : ''
+    expect(text).toContain('## Primary Request and Intent')
+    expect([...text.matchAll(/^## (.+)$/gm)].map(match => match[1])).toEqual([
+      'Primary Request and Intent',
+      'Key Technical Concepts',
+      'Files and Code',
+      'Errors and Fixes',
+      'Pending Jobs',
+      'Current Work',
+      'Next Step',
+      'Critical Context',
+      'Open References',
+    ])
+    expect(text.indexOf('## Open References')).toBeGreaterThan(text.indexOf('## Critical Context'))
+    expect(text.indexOf('## Open References')).toBeLessThan(text.indexOf('Rules:'))
+    const openReferences = text.slice(text.indexOf('## Open References'), text.indexOf('Rules:'))
+    for (const marker of ['absolute path', 'read', 'edit', 'at most 8', 'most recent', 'Pending Jobs', 'Next Step', 'verbatim']) {
+      expect(openReferences).toContain(marker)
+    }
+    expect(text.slice(text.indexOf('## Critical Context'), text.indexOf('## Open References'))).toMatch(/decision[\s\S]*open question/u)
+    const rules = text.slice(text.indexOf('Rules:'))
+    expect(rules).toContain('- Capture user feedback and explicit instructions faithfully, especially corrections.')
+    expect(rules.split('\n').filter(line => line.startsWith('- '))).toHaveLength(5)
   })
 
   it('replays the conversation prefix and appends the instruction as the final message', async () => {
