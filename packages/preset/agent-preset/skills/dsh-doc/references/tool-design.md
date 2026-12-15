@@ -12,3 +12,10 @@
 - **Put parameter rules on the parameter.** Defaults, ranges, pairing, and when-to-set rules belong in that parameter's description or schema; a description that varies with configuration usually means the varying part belongs to a parameter.
 - **Say each fact once.** Do not repeat the tool definition in its system-prompt section, a parameter description in the tool description, or one tool's rules in another tool.
 - **Measure the change.** Compare first-turn prompt tokens before and after a tool-definition change.
+
+## Skills
+
+- Skill discovery is documented in `docs/subsystems/skills.md` (Chinese: `docs/subsystems/skills.zh.md`), with configuration in `docs/config-catalog.md#deepseek-aidsh-skill-filesystem` (`docs/config-catalog.zh.md` has the same anchor). Resolve the documentation root as `references/locate-docs.md` describes.
+- The `@deepseek-ai/dsh-skill-filesystem` package `README.md`, resolved with the runtime that `references/locate-docs.md` describes, documents the default roots, precedence, and `customSkillDirs`.
+- Local discovery reads only direct children of each root (`<name>/SKILL.md` or `<name>.md`), one level, and is not recursive.
+- To expose a directory outside the default roots, either point `customSkillDirs` at that directory itself (not its parent), or place each skill directory into a scanned root with a symlink, junction, or copy.
