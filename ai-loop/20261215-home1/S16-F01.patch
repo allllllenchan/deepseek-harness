@@ -1,0 +1,51 @@
+From fed384900f566db0cbc17b198fb63633317c4d83 Mon Sep 17 00:00:00 2001
+From: Allllll3n <7767987+allllll3n@user.noreply.gitee.com>
+Date: Tue, 15 Dec 2026 20:21:18 +0800
+Subject: [PATCH] =?UTF-8?q?docs(dsh-doc):=20=E8=A1=A5=20skill=20=E5=8F=91?=
+ =?UTF-8?q?=E7=8E=B0=E5=85=A5=E5=8F=A3=EF=BC=88skills.md=20/=20config-cata?=
+ =?UTF-8?q?log=20/=20skill-filesystem=20README=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+S16-F01（TCK-H1-S16-F01）：
+- SKILL.md Read next 表 skill 行加入 discover / install / place 触发面（仍指向 references/tool-design.md）。
+- references/tool-design.md 末尾新增 `## Skills` 导航：只扫直属条目、一层不递归；customSkillDirs 指向目录本身；symlink/junction/copy 三种放置方式；指向 docs/subsystems/skills.md、config-catalog 锚点与 @deepseek-ai/dsh-skill-filesystem README。
+- 闸：`npx vitest run packages/preset/agent-preset/tests/skills.spec.ts` → 14 tests | 1 skipped，13 passed | 1 skipped，exit 0；干净 agent 重放按判据读到新导航并答出四根/一层/放置方式。
+
+判据变更：无。
+---
+ packages/preset/agent-preset/skills/dsh-doc/SKILL.md       | 2 +-
+ .../agent-preset/skills/dsh-doc/references/tool-design.md  | 7 +++++++
+ 2 files changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/packages/preset/agent-preset/skills/dsh-doc/SKILL.md b/packages/preset/agent-preset/skills/dsh-doc/SKILL.md
+index f18bcd16..f7a83102 100644
+--- a/packages/preset/agent-preset/skills/dsh-doc/SKILL.md
++++ b/packages/preset/agent-preset/skills/dsh-doc/SKILL.md
+@@ -36,6 +36,6 @@ The files below live in this skill's base directory, which the `skill` tool repo
+ | Upgrade a plugin or profile to a newer DSH release | `references/upgrading.md` |
+ | Loader patch dialect | `references/composition-reference.md` |
+ | Installable plugin packages, one table per package group | `references/packages.md` |
+-| Write a DSH tool definition, skill, or multi-step workflow | `references/tool-design.md` |
++| Write a DSH tool definition, skill, or multi-step workflow; discover, install, or place local skills | `references/tool-design.md` |
+ | UI plugin template | `templates/decoration/package.json`, `templates/decoration/cordis.patch.yml`, `templates/decoration/index.js`, `templates/decoration/client.js`, `templates/decoration/locale`, `templates/decoration/docs/DETAIL.md`, `templates/decoration/docs/preview.svg`, `templates/decoration/icon.svg` |
+ | MCP bundle template | `templates/mcp/package.json`, `templates/mcp/cordis.patch.yml`, `templates/mcp/locale`, `templates/mcp/docs/DETAIL.md`, `templates/mcp/docs/preview.svg`, `templates/mcp/icon.svg` |
+diff --git a/packages/preset/agent-preset/skills/dsh-doc/references/tool-design.md b/packages/preset/agent-preset/skills/dsh-doc/references/tool-design.md
+index 2436ffb3..a2a8f0e5 100644
+--- a/packages/preset/agent-preset/skills/dsh-doc/references/tool-design.md
++++ b/packages/preset/agent-preset/skills/dsh-doc/references/tool-design.md
+@@ -12,3 +12,10 @@
+ - **Put parameter rules on the parameter.** Defaults, ranges, pairing, and when-to-set rules belong in that parameter's description or schema; a description that varies with configuration usually means the varying part belongs to a parameter.
+ - **Say each fact once.** Do not repeat the tool definition in its system-prompt section, a parameter description in the tool description, or one tool's rules in another tool.
+ - **Measure the change.** Compare first-turn prompt tokens before and after a tool-definition change.
++
++## Skills
++
++- Skill discovery is documented in `docs/subsystems/skills.md` (Chinese: `docs/subsystems/skills.zh.md`), with configuration in `docs/config-catalog.md#deepseek-aidsh-skill-filesystem` (`docs/config-catalog.zh.md` has the same anchor). Resolve the documentation root as `references/locate-docs.md` describes.
++- The `@deepseek-ai/dsh-skill-filesystem` package `README.md`, resolved with the runtime that `references/locate-docs.md` describes, documents the default roots, precedence, and `customSkillDirs`.
++- Local discovery reads only direct children of each root (`<name>/SKILL.md` or `<name>.md`), one level, and is not recursive.
++- To expose a directory outside the default roots, either point `customSkillDirs` at that directory itself (not its parent), or place each skill directory into a scanned root with a symlink, junction, or copy.
+-- 
+2.28.0.windows.1
+
