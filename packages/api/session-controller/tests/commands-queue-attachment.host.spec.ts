@@ -23,6 +23,7 @@ import { installSessionReadTestServices } from './test-remote.ts'
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     'test': { kind: 'test' } & ContextFormed
+    'test-rpc': { kind: 'test-rpc'; rpcId?: string }
   }
 }
 
@@ -35,6 +36,7 @@ async function commandHarness(
   inbox: Inbox
   steer: ReturnType<typeof vi.fn>
   cancel: ReturnType<typeof vi.fn>
+  retirePrompt: ReturnType<typeof vi.fn>
   resolveAgent: ReturnType<typeof vi.fn>
 }> {
   const ctx = new Context()
@@ -107,6 +109,8 @@ async function commandHarness(
     currentSelection: () => ({ provider: 'fixture', model: 'fixture-model' }),
     saveSelection: () => Promise.resolve(),
   } as never)
+  const retirePrompt = vi.fn()
+  ctx.provide('fileUploads', { retirePrompt } as never)
   const agents = new ApiSessionAgentController(ctx)
   const resolveAgent = vi.spyOn(agents, 'resolveAgent').mockImplementation(id => Promise.resolve(id === agent.id
     ? { agent }
@@ -119,6 +123,7 @@ async function commandHarness(
     inbox,
     steer,
     cancel,
+    retirePrompt,
     resolveAgent,
   }
 }
@@ -283,6 +288,21 @@ describe('Session queue commands', () => {
       await ctx.fiber.dispose()
     },
   )
+
+  it('retires the upload binding for a removed non-user source that carries an rpcId', async () => {
+    const { ctx, controller, agent, inbox, retirePrompt } = await commandHarness()
+    try {
+      const message = createUserMessage({
+        content: [{ type: 'text', text: 'agent message' }],
+        source: { kind: 'test-rpc', rpcId: 'agent-rpc' },
+      })
+      inbox.append('next-turn', message)
+      expect(await controller.updateQueue({
+        sessionId: agent.id, itemId: message.id, action: { kind: 'remove' },
+      })).toEqual({ accepted: true })
+      expect(retirePrompt).toHaveBeenCalledExactlyOnceWith(agent, 'agent-rpc')
+    } finally { await ctx.fiber.dispose() }
+  })
 
   it('removes the selected message before handing it to Agent steering', async () => {
     const { ctx, controller, agent, inbox, steer } = await commandHarness('continuable')

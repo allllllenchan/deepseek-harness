@@ -62,7 +62,7 @@ export function normalizeSessionTitle(input: string, maxBytes: number): string {
 
 /**
  * Derive the deterministic first-prompt fallback.
- * @param input - text from the first eligible human message.
+ * @param input - text from the first eligible title-source message.
  * @param maxWords - positive whitespace-delimited word cap.
  * @param maxBytes - positive UTF-8 byte cap.
  * @returns the normalized leading words within both limits.

@@ -86,11 +86,17 @@ function latestCompletedPrefixBoundary(events: readonly SessionEvent[]): Session
 
 /** Implements Session business commands delegated by the Session Controller Remote service. */
 export class SessionCommandController {
-  /** First-insertion facts cached per exact Session; the log remains the recovery source. */
+  /**
+   * First-insertion facts cached per exact Session; the log remains the recovery source.
+   * Request receipts accept any string `source.rpcId`, not only the `user` and
+   * `retry` kinds: producer-owned sources also record their request identity
+   * there, and retrying with a stable requestId stays idempotent after a
+   * source changes to another kind.
+   */
   private readonly promptReceipts = new WeakMap<Session, {
     offset: SessionLogOffset
     messages: Set<MessageId>
-    requests: Set<SessionRequestId>
+    requests: Set<string>
   }>()
 
   private continuation!: ProjectionHandle<ContinuationState>
@@ -404,7 +410,8 @@ export class SessionCommandController {
           // A copied input is not a new request in the child, even if later reinserted there.
           if (event.seq < session.inheritedEventCount) continue
           const source = message.source
-          if ((source.kind === 'user' || source.kind === 'retry') && 'rpcId' in source) receipts.requests.add(source.rpcId)
+          const rpcId: unknown = 'rpcId' in source ? source.rpcId : undefined
+          if (typeof rpcId === 'string') receipts.requests.add(rpcId)
         }
       }
       receipts.offset = session.seq
@@ -502,8 +509,9 @@ export class SessionCommandController {
       case 'remove': {
         agent.inbox.remove(request.itemId)
         const source = message.source
-        if (source.kind === 'user' && 'rpcId' in source) {
-          this.ctx.fileUploads.retirePrompt(agent, source.rpcId)
+        const rpcId: unknown = 'rpcId' in source ? source.rpcId : undefined
+        if (typeof rpcId === 'string') {
+          this.ctx.fileUploads.retirePrompt(agent, rpcId)
         }
         break
       }

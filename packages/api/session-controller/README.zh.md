@@ -27,7 +27,9 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-提示重试按首次已提交入队记录中的请求标识去重，消息被领取或删除后仍然有效。异步附件准备结束后再次检查，因此并发重试只接受一条输入。接受确认入队，不代表执行或完成。
+提示重试按首次已提交入队记录中的请求标识去重，消息被领取或删除后仍然有效。异步附件准备结束后再次检查，因此并发重试只接受一条输入。接受确认入队，不代表执行或完成。回执恢复识别任意字符串 `source.rpcId`，因此生产者自有来源 kind 仍保持稳定 requestId 重试的幂等性；移除排队消息时也按同一字段退还其上传绑定。
+
+`SessionController.promptWithSource(request, source, signal)` 是 Host 进程内方法，不是 Remote 端点，API Gateway 无法调用它。它与 `prompt()` 共用 inbox、认领与回合归属，拒绝空或纯空白提示内容，并且只接受一个生产者自有的 `source` 对象：其 `kind` 必须为非空字符串，且不得是 `user`、`retry`、`plugin` 或以 `plugin:` 开头。Host 把 `request.requestId` 写入持久 `source.rpcId`，并丢弃调用方自带的 `rpcId` 或 `principal`；其他来源字段保留。该生产者的 kind 不在本包的 `MessageSourceMap` 中声明，核心读取方将其作为未知 kind 落空处理。
 
 控制器通过可选服务方法 `agentPresets.presetForSession(session)` 读取 Session 已记录的预设。null 结果表示未记录预设；服务缺席表示控制器无法获知预设身份。
 

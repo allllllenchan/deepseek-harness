@@ -1986,6 +1986,29 @@ describe('ChatView', () => {
       ])
   })
 
+  it.each(['session-lab-message', 'session-lab-notice'] as const)(
+    'renders a %s user/message as context with its kind label and no user-before dispatch',
+    (kind) => {
+      const text = kind === 'session-lab-message'
+        ? '[session-lab] message from agent session sender via nudge_session\nplease continue'
+        : '[session-lab] notice about session target via session_subscribe\nturn completed'
+      const input: ContextMessageNode = {
+        ...context(1, text),
+        source: { kind },
+        producer: { role: 'inject', label: kind },
+      }
+      const h = makeHarness({ nodes: [input] })
+      const origin = vi.fn<UserChainRenderer>(() => null)
+      h.setOriginRenderer(origin)
+      const view = render(<h.ChatView {...h.props} />)
+      expect(view.container.querySelector('[data-chat-flow-kind="context"]')).not.toBeNull()
+      expect(view.container.querySelector('[data-chat-flow-kind="user"]')).toBeNull()
+      expect(view.container.querySelector('[data-chat-flow-kind="steering"]')).toBeNull()
+      expect(view.container.querySelector('[data-context-source]')?.textContent).toBe(kind)
+      expect(origin).not.toHaveBeenCalled()
+    },
+  )
+
   it('updates the user-before chain without remounting message content or decorating steering', () => {
     const h = makeHarness({ nodes: [userInTurn(1, 'question', 1), steering(2, 'direction', 1)] })
     const origin = vi.fn<UserChainRenderer>((_key, owner) => <span data-test-origin="">{owner.kind}</span>)

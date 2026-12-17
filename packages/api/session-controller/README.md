@@ -27,7 +27,9 @@ Desktop analytics follows the [product collection policy](../../client/product-a
 <a id="use-this-package"></a>
 ## Use this package
 
-Prompt retries use the request identity in the first committed inbox insertion, including after the message is claimed or removed. Admission checks again after asynchronous attachment preparation, so concurrent retries accept one input. Acceptance acknowledges insertion, not execution or completion.
+Prompt retries use the request identity in the first committed inbox insertion, including after the message is claimed or removed. Admission checks again after asynchronous attachment preparation, so concurrent retries accept one input. Acceptance acknowledges insertion, not execution or completion. Receipt recovery recognizes any string `source.rpcId`, so a producer-owned source kind keeps stable-requestId retries idempotent, and removing a queued message retires its upload binding by that same field.
+
+`SessionController.promptWithSource(request, source, signal)` is an in-process Host method, not a Remote endpoint, so the API Gateway cannot call it. It shares `prompt()`'s inbox, claim, and turn ownership, rejects empty or blank prompt content, and accepts only a producer-owned `source` object whose non-empty string `kind` is not `user`, `retry`, `plugin`, or `plugin:`-prefixed. The Host writes `request.requestId` into the durable `source.rpcId` and drops any caller-supplied `rpcId` or `principal`; other source fields are retained. The producer's kind is not declared in this package's `MessageSourceMap`, so core readers fall through it as an unknown kind.
 
 The controller reads a Session's recorded preset through the optional `agentPresets.presetForSession(session)` service method. A null result means no preset was recorded; an absent service means preset identity is unavailable to the controller.
 

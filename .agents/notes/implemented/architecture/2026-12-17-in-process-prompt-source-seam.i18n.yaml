@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-17-in-process-prompt-source-seam.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-17-in-process-prompt-source-seam.md
+/agent-note-in-process-producer-owned-prompt-source-for-session-lab-messages:
+  en: b10af7548f218318
+  zh: 277c8e0a849d793a
+/agent-note-in-process-producer-owned-prompt-source-for-session-lab-messages/problem:
+  en: e65687360231a269
+  zh: 3b7e2800fb902506
+/agent-note-in-process-producer-owned-prompt-source-for-session-lab-messages/decision:
+  en: defd4c4e48bb4d53
+  zh: 53b57650ec92a91f
+/agent-note-in-process-producer-owned-prompt-source-for-session-lab-messages/alternatives-considered:
+  en: 25fca263d40f0295
+  zh: b43dc60c01d73a04
+/agent-note-in-process-producer-owned-prompt-source-for-session-lab-messages/consequences:
+  en: 01c869397b9990c7
+  zh: a7812eead2d875d5

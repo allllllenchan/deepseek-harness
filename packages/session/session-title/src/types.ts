@@ -41,7 +41,7 @@ export type SessionTitleSource =
 export interface SessionTitleEventData {
   /** Normalized non-empty title text. */
   readonly title: string
-  /** Exact human `user/message` seqs used to derive this title; empty for an explicit user rename. */
+  /** Exact eligible title-source `user/message` seqs used to derive this title; empty for an explicit user rename. */
   readonly messageSeqs: SessionSeq[]
   /** Whether the built-in fallback, a registered provider, or the user supplied the title. */
   readonly source: SessionTitleSource
@@ -58,7 +58,7 @@ export interface SessionTitleSnapshot extends SessionTitleEventData {
 /** Host title projection value. */
 export type TitleProjection = SessionTitleSnapshot
 
-/** One eligible human text message exposed to title providers. */
+/** One eligible title-source text message exposed to title providers. */
 export interface SessionTitleUserMessage {
   /** Source `user/message` event seq. */
   readonly seq: SessionSeq

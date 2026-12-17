@@ -492,6 +492,50 @@ export class SessionController extends TypertRemoteService {
   }
 
   /**
+   * Admit one in-process prompt with a caller-supplied durable message source.
+   *
+   * This entry point is not a Remote method: the API Gateway cannot reach it,
+   * and it rejects the source kinds reserved for the Remote prompt methods
+   * (`user`, `retry`, `plugin`, and the legacy `plugin:` prefix). Callers mint
+   * `request.requestId`; the Host writes it into the durable source's `rpcId`
+   * and discards any caller-supplied `rpcId` or `principal`. The source must be
+   * a non-array object with a non-empty string `kind`; all other fields are
+   * retained on the durable message. Empty content is rejected because the
+   * empty-prompt continuation is reserved for the `retry` source.
+   * @param request - Session identity, non-empty prompt content, and delivery mode.
+   * @param source - producer-owned durable message source without the Host-owned correlation and caller fields.
+   * @param signal - caller cancellation before prompt admission begins.
+   * @returns acknowledgement that the Agent accepted the prompt.
+   * @throws RemoteError `gateway/bad-request` when content is empty or blank, or the source is not admissible.
+   */
+  async promptWithSource(
+    request: SessionPromptRequest,
+    source: unknown,
+    signal: AbortSignal,
+  ): Promise<SessionPromptValue> {
+    signal.throwIfAborted()
+    if (request.content.length === 0) {
+      throw new RemoteError('gateway/bad-request', 'promptWithSource requires non-empty prompt content', {})
+    }
+    if (!hasPromptContent(request.content)) {
+      throw new RemoteError('gateway/bad-request', 'prompt content must include non-whitespace text or an attachment', {})
+    }
+    if (typeof source !== 'object' || source === null || Array.isArray(source)
+      || !('kind' in source) || typeof source.kind !== 'string' || source.kind.length === 0
+      || source.kind === 'user' || source.kind === 'retry' || source.kind === 'plugin'
+      || source.kind.startsWith('plugin:')) {
+      throw new RemoteError('gateway/bad-request', 'promptWithSource requires a producer-owned source with a non-reserved kind', {})
+    }
+    const durable = { ...source, rpcId: request.requestId }
+    Reflect.deleteProperty(durable, 'principal')
+    // Out-of-repo producers declare kinds outside this package's compile-time
+    // MessageSourceMap union; core readers switch on known kinds and fall
+    // through unknown ones. This is the single MessageSource assertion for the
+    // validated source.
+    return this.commands.prompt(request, durable as MessageSource)
+  }
+
+  /**
    * Read one image from the attachment store after gateway authorization.
    * @param request - image reference and gateway permission scope; Session existence is not checked.
    * @returns the durable attachment reference and base64-encoded bytes.

@@ -273,6 +273,32 @@ describe('built-in conversation node Definitions', () => {
     })
   })
 
+  it.each(['session-lab-message', 'session-lab-notice'] as const)(
+    'classifies a %s user/message as context with its kind as the producer label',
+    (kind) => {
+      const text = kind === 'session-lab-message'
+        ? '[session-lab] message from agent session sender via nudge_session\nplease continue'
+        : '[session-lab] notice about session target via session_subscribe\nturn completed'
+      const value = assembler([
+        at(1, 'user/message', {
+          ...textMessage('session-lab-input', text),
+          source: { kind },
+        }, { surfaceOp: 'append' }),
+      ])
+      const current = snapshot(value)
+      expect(current.order.map(key => current.nodes.get(key)?.kind)).toEqual(['context'])
+      const input = node(current, 'context')
+      expect(input?.data).toMatchObject({
+        kind: 'context',
+        content: [{ type: 'text', text }],
+        source: { kind },
+        producer: { role: 'inject', label: kind },
+      })
+      expect([...current.nodes.values()]
+        .filter(candidate => candidate.kind === 'user' || candidate.kind === 'steering')).toEqual([])
+    },
+  )
+
   it('preserves tool removals without a loaded header', () => {
     const value = assembler([at(1, 'developer/message', { turn: 1, step: 1, message: {
       id: 'developer', role: 'developer', source: { kind: 'tool-registry' },

@@ -16,6 +16,18 @@ import SessionTitleService, {
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     'seed': { kind: 'seed' } & ContextFormed
+    'session-lab-message': {
+      kind: 'session-lab-message'
+      rpcId?: string
+      senderSessionId?: string
+      tool?: string
+    }
+    'session-lab-notice': {
+      kind: 'session-lab-notice'
+      rpcId?: string
+      subjectSessionId?: string
+      tool?: string
+    }
   }
 }
 
@@ -152,6 +164,34 @@ describe('SessionTitleService', () => {
     expect(first?.messageSeqs).toEqual([eligible.seq])
     expect(ctx.sessionTitle.get(session)).toEqual(first)
     expect(session.snapshotEvents().filter(event => event.type === 'session/title')).toHaveLength(1)
+  })
+
+  it('uses a session-lab message as a title source but ignores session-lab notices', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(AgentRegistry)
+    await ctx.plugin(SessionTitleService, CONFIG)
+    const session = ctx.sessions.create(SessionId('session-lab-title'))
+    session.append('turn/start', { turn: 1 })
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'agent notice text' }],
+      source: { kind: 'session-lab-notice', subjectSessionId: 'target', tool: 'session_subscribe' },
+    }), { surfaceOp: 'append' })
+    await settleTitles()
+    expect(ctx.sessionTitle.get(session)).toBeUndefined()
+    expect(session.snapshotEvents().filter(event => event.type === 'session/title')).toHaveLength(0)
+
+    const message = session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'agent authored task' }],
+      source: { kind: 'session-lab-message', senderSessionId: 'sender', tool: 'spawn_session' },
+    }), { surfaceOp: 'append' })
+    await settleTitles()
+    expect(ctx.sessionTitle.get(session)).toMatchObject({
+      title: 'agent authored task',
+      messageSeqs: [message.seq],
+      source: { kind: 'fallback' },
+    })
   })
 
   it('folds the latest title event during replay', () => {

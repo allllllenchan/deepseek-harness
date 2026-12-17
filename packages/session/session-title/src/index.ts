@@ -95,7 +95,7 @@ export type SessionTitleAutomaticMode = 'first-prompt' | 'all-prompts'
 export interface SessionTitleProviderRequest {
   /** Live session being titled. */
   readonly session: Session
-  /** All eligible human messages through this generation revision. */
+  /** All eligible title-source messages through this generation revision. */
   readonly messages: readonly SessionTitleUserMessage[]
   /** Exact current logged main-request route, when one has been recorded. */
   readonly route?: SessionTitleModelIdentity
@@ -123,7 +123,7 @@ export interface SessionTitleProviderResult {
 export interface SessionTitleProvider {
   /** Stable id of the provider recorded with the title. */
   readonly id: SessionTitleProviderId
-  /** When new human prompts start automatic generation. */
+  /** When new eligible title-source messages start automatic generation. */
   readonly automatic: SessionTitleAutomaticMode
   /**
    * Produce one title revision.
@@ -133,9 +133,18 @@ export interface SessionTitleProvider {
   generate(request: SessionTitleProviderRequest): Promise<SessionTitleProviderResult>
 }
 
-/** Extract one eligible human text message from a session event. */
+/**
+ * Message source kinds that contribute to session titles. `user` is the
+ * browser/owner prompt source; `session-lab-message` is the Session-lab
+ * plugin's agent-authored message source. `session-lab-notice` is a mechanism
+ * notification and is excluded. `MessageSourceMap` is merge-extensible, so
+ * kinds declared outside this package fall through and are not title sources.
+ */
+const TITLE_MESSAGE_SOURCE_KINDS: ReadonlySet<string> = new Set(['user', 'session-lab-message'])
+
+/** Extract one eligible title-source text message from a session event. */
 function sessionTitleUserMessageOf(event: SessionEvent): SessionTitleUserMessage | undefined {
-  if (event.type !== 'user/message' || event.data.source.kind !== 'user') return undefined
+  if (event.type !== 'user/message' || !TITLE_MESSAGE_SOURCE_KINDS.has(event.data.source.kind)) return undefined
   const content = event.data.content
   const text = content
     .filter((block): block is Extract<(typeof content)[number], { type: 'text' }> => block.type === 'text')
@@ -242,7 +251,7 @@ const titleInputStateSchema: ZodType<TitleInputState> = zod.object({
 })
 
 /**
- * Collect eligible human text messages from a session log, in seq order.
+ * Collect eligible title-source text messages from a session log, in seq order.
  * The full eligible prefix is only materialized for one provider generation,
  * so it is scanned from the log at execution time rather than retained by
  * the O(1) `titleInput` projection.
@@ -372,7 +381,7 @@ export class SessionTitleService extends Service {
 
     this.titleInputProjectionHandle = await ctx.sessionProjections.register<'titleInput', TitleInputState>({
       key: 'titleInput',
-      stateVersion: 3,
+      stateVersion: 4,
       stateSchema: titleInputStateSchema,
       init: () => EMPTY_TITLE_INPUT,
       apply: (state, event) => {
@@ -508,7 +517,7 @@ export class SessionTitleService extends Service {
 
   /** Schedule current-provider work; activation-time messages only request the fallback. */
   private async onUserMessage(session: Session, event: Extract<SessionEvent, { type: 'user/message' }>): Promise<void> {
-    if (event.data.source.kind !== 'user' || sessionTitleUserMessageOf(event) === undefined) return
+    if (!TITLE_MESSAGE_SOURCE_KINDS.has(event.data.source.kind) || sessionTitleUserMessageOf(event) === undefined) return
     if (this.ownerFiber.state === FiberState.LOADING) {
       await this.ownerFiber.await()
       if (this.serviceActive() && this.ctx.sessions.get(session.id) === session) await this.ensureFallback(session)

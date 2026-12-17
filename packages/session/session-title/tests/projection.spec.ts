@@ -97,6 +97,25 @@ describe('title projection unit', () => {
     expect(ctx.sessionProjections.checkpoint(session).titleInput).toBeDefined()
   })
 
+  it('discards a stateVersion-3 titleInput row and refolds the full log', async () => {
+    const { ctx, session } = await harness(true)
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'first title source' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    const checkpoint = ctx.sessionProjections.checkpoint(session)
+    const row = checkpoint.titleInput
+    if (row === undefined) throw new Error('titleInput row was not checkpointed')
+    const restored = ctx.sessionProjections.restore({
+      ...checkpoint,
+      titleInput: { ...row, ver: 3, val: { first: null, count: 0, lastSeq: null } },
+    }, session.snapshotEvents(), SessionLogOffset(0), session.header, session.inheritedEventCount)
+    expect(restored.checkpoint.titleInput).toMatchObject({
+      ver: 4,
+      val: { first: { text: 'first title source' }, count: 1 },
+    })
+  })
+
   it('rejects a version-matching checkpoint with inconsistent title input counters', async () => {
     const { ctx, session } = await harness(true)
     const checkpoint = ctx.sessionProjections.checkpoint(session)
